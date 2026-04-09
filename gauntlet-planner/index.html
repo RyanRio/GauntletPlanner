@@ -43,7 +43,7 @@
         <div class="grid two">
           <div class="card">
             <h3>Owned Sync Pairs</h3>
-            <p class="muted">Defaults to `./my_pairs.json`.</p>
+            <p class="muted">Defaults to `./my_pairs.json`. Pair metadata and icons are loaded from SyncPairsTracker.</p>
             <div class="controls">
               <input type="file" id="pairsFile" accept="application/json" />
               <button id="reloadPairs">Reload default</button>
@@ -159,7 +159,7 @@
     </section>
 
     <footer>
-      <div>Built on top of SyncPairsTracker assets.</div>
+      <div>Built on top of hosted SyncPairsTracker metadata and assets.</div>
     </footer>
 
     <script type="module" src="app.js"></script>

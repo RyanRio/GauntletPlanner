@@ -41,10 +41,8 @@ function ensureExists(p, label) {
   }
 }
 
-function copyDir(src, dest) {
-  fs.rmSync(dest, { recursive: true, force: true });
-  fs.mkdirSync(dest, { recursive: true });
-  fs.cpSync(src, dest, { recursive: true });
+function removeIfExists(targetPath) {
+  fs.rmSync(targetPath, { recursive: true, force: true });
 }
 
 function runCommand(cmd, args) {
@@ -58,21 +56,11 @@ function main() {
   ensureExists(args.pairs, "Pairs JSON");
 
   const repoRoot = path.resolve(__dirname);
-  const trackerDir = path.join(repoRoot, "SyncPairsTracker");
   const plannerDir = path.join(repoRoot, "gauntlet-planner");
 
-  ensureExists(trackerDir, "SyncPairsTracker directory");
-
-  fs.mkdirSync(path.join(plannerDir, "vendor"), { recursive: true });
-  fs.mkdirSync(path.join(plannerDir, "icons"), { recursive: true });
   fs.mkdirSync(path.join(plannerDir, "clears_images"), { recursive: true });
-
-  fs.copyFileSync(
-    path.join(trackerDir, "js", "syncpairs.js"),
-    path.join(plannerDir, "vendor", "syncpairs.js")
-  );
-
-  copyDir(path.join(trackerDir, "icons"), path.join(plannerDir, "icons"));
+  removeIfExists(path.join(plannerDir, "vendor"));
+  removeIfExists(path.join(plannerDir, "icons"));
 
   fs.copyFileSync(args.pairs, path.join(plannerDir, "my_pairs.json"));
 

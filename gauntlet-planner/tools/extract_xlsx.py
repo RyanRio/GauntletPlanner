@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 import argparse
 import json
-import os
+import posixpath
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
-import posixpath
 
 import openpyxl
 
@@ -14,6 +13,10 @@ NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 NS_PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 NS_DRAW = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
 NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+
+
+def to_zip_path(pathlike):
+    return posixpath.normpath(str(PurePosixPath(pathlike)))
 
 
 def parse_workbook(z):
@@ -34,7 +37,7 @@ def resolve_sheet_path(sheet_name, sheets, relmap):
             target = relmap.get(rid)
             if not target:
                 raise ValueError(f"No target for sheet {sheet_name}")
-            return f"xl/{target}"
+            return to_zip_path(PurePosixPath("xl") / PurePosixPath(target))
     raise ValueError(f"Sheet not found: {sheet_name}")
 
 
@@ -44,24 +47,23 @@ def get_drawing_path(z, sheet_path):
     if drawing is None:
         return None
     rid = drawing.attrib.get(f"{{{NS_REL}}}id")
-    rels_path = Path(sheet_path).parent / "_rels" / (Path(sheet_path).name + ".rels")
-    rels = ET.fromstring(z.read(str(rels_path)))
+    rels_path = to_zip_path(PurePosixPath(sheet_path).parent / "_rels" / (PurePosixPath(sheet_path).name + ".rels"))
+    rels = ET.fromstring(z.read(rels_path))
     relmap = {rel.attrib["Id"]: rel.attrib["Target"] for rel in rels.findall(f"{{{NS_PKG_REL}}}Relationship")}
     target = relmap.get(rid)
     if not target:
         return None
     base = PurePosixPath(sheet_path).parent
-    resolved = PurePosixPath(str(base / PurePosixPath(target)))
-    return posixpath.normpath(str(resolved))
+    return to_zip_path(base / PurePosixPath(target))
 
 
 def parse_drawings(z, drawing_path):
     if not drawing_path:
         return {}
     drawing_xml = ET.fromstring(z.read(drawing_path))
-    rels_path = Path(drawing_path).parent / "_rels" / (Path(drawing_path).name + ".rels")
+    rels_path = to_zip_path(PurePosixPath(drawing_path).parent / "_rels" / (PurePosixPath(drawing_path).name + ".rels"))
     try:
-        rels = ET.fromstring(z.read(str(rels_path)))
+        rels = ET.fromstring(z.read(rels_path))
     except KeyError:
         return []
     relmap = {rel.attrib["Id"]: rel.attrib["Target"] for rel in rels.findall(f"{{{NS_PKG_REL}}}Relationship")}
@@ -82,7 +84,7 @@ def parse_drawings(z, drawing_path):
             target = relmap.get(embed)
             if not target:
                 continue
-            resolved = posixpath.normpath(str(PurePosixPath(base / PurePosixPath(target))))
+            resolved = to_zip_path(base / PurePosixPath(target))
             anchors.append((row, col, resolved))
     return anchors
 
@@ -98,8 +100,8 @@ def extract_images(z, anchors, out_dir):
             data = z.read(target_path)
         except KeyError:
             continue
-        suffix = Path(target).suffix or ".png"
-        out_name = f"r{row+1}_c{col+1}{suffix}"
+        suffix = PurePosixPath(target).suffix or ".png"
+        out_name = f"r{row + 1}_c{col + 1}{suffix}"
         out_path = out_dir / out_name
         with open(out_path, "wb") as f:
             f.write(data)
@@ -114,7 +116,7 @@ def detect_headers(ws):
     for i in range(len(row1)):
         primary = (row2[i] or "").strip() if isinstance(row2[i], str) else row2[i]
         fallback = (row1[i] or "").strip() if isinstance(row1[i], str) else row1[i]
-        headers.append(primary or fallback or f"Column {i+1}")
+        headers.append(primary or fallback or f"Column {i + 1}")
     return headers
 
 
@@ -135,6 +137,15 @@ def find_boss_sheet(wb, boss_name):
         if target in normalize(name):
             return name
     return None
+
+
+def auto_select_sheet(sheetnames, requested_name, matcher):
+    if requested_name and requested_name in sheetnames:
+        return requested_name
+    for name in sheetnames:
+        if matcher(normalize(name)):
+            return name
+    return requested_name
 
 
 def parse_boss_sheet(ws):
@@ -173,7 +184,7 @@ def parse_boss_sheet(ws):
             "maxVideo": max_link,
             "difficulty": str(difficulty).strip() if difficulty is not None else "",
             "notes": str(notes).strip() if notes is not None else "",
-            "gridLink": grid_link
+            "gridLink": grid_link,
         }
         r += 1
 
@@ -209,20 +220,29 @@ def build_nav_image_map(z, wb, nav_sheet_name, out_dir):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("xlsx", type=Path)
-    parser.add_argument("--sheet", default="⚜️Current LG(24)")
-    parser.add_argument("--nav-sheet", default="💠Navigation")
+    parser.add_argument("--sheet", default=None)
+    parser.add_argument("--nav-sheet", default=None)
     parser.add_argument("--out-json", type=Path, default=Path("clears_from_xlsx.json"))
     parser.add_argument("--out-images", type=Path, default=Path("clears_images"))
     args = parser.parse_args()
 
     wb = openpyxl.load_workbook(args.xlsx, data_only=True)
+    args.sheet = auto_select_sheet(
+        wb.sheetnames,
+        args.sheet,
+        lambda name: "current lg" in name,
+    )
+    args.nav_sheet = auto_select_sheet(
+        wb.sheetnames,
+        args.nav_sheet,
+        lambda name: "navigation" in name,
+    )
     if args.sheet not in wb.sheetnames:
-        raise SystemExit(f"Sheet not found: {args.sheet}")
+        raise SystemExit(f"Sheet not found: {args.sheet or 'Current LG sheet'}")
     ws = wb[args.sheet]
     headers = detect_headers(ws)
     boss_names = find_boss_names(headers)
 
-    # Determine sync pair column
     sync_idx = None
     for idx, header in enumerate(headers):
         if normalize(header) == "sync pair":
@@ -231,24 +251,23 @@ def main():
     if sync_idx is None:
         sync_idx = 1
 
-    # If sync column has no values but next column does, shift
     data_start = 4
+
     def col_has_values(col):
         for r in range(data_start, min(ws.max_row, data_start + 30)):
             if ws.cell(r, col).value:
                 return True
         return False
+
     if not col_has_values(sync_idx) and col_has_values(sync_idx + 1):
         sync_idx += 1
 
     ignore = {"sync pair", "total", "number of solos", "las in-depth infos", "las in depth infos", "readme"}
     boss_cols = [i + 1 for i, h in enumerate(headers) if normalize(h) not in ignore and h]
 
-    # Extract images
     boss_details = {}
     with zipfile.ZipFile(args.xlsx, "r") as z:
         image_by_name = build_nav_image_map(z, wb, args.nav_sheet, args.out_images)
-        img_map = {}
 
     for boss in boss_names:
         sheet_name = find_boss_sheet(wb, boss)
@@ -267,7 +286,7 @@ def main():
             "row": r,
             "syncPair": str(name).strip(),
             "image": image_by_name.get(str(name).strip()),
-            "bosses": {}
+            "bosses": {},
         }
         for c in boss_cols:
             boss = headers[c - 1]
@@ -283,7 +302,7 @@ def main():
         "syncPairColumn": sync_idx,
         "bossColumns": boss_cols,
         "rows": rows,
-        "bossDetails": boss_details
+        "bossDetails": boss_details,
     }
 
     with open(args.out_json, "w", encoding="utf-8") as f:
