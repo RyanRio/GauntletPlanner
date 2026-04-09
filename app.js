@@ -1,8 +1,8 @@
-import { SYNCPAIRS } from "./vendor/syncpairs.js";
+import { SYNCPAIRS } from "https://pomasters.github.io/SyncPairsTracker/js/syncpairs.js";
 
 const MAPPINGLEVELS = [1, 2, 3, 4, 5, 5, 5, 5, 5, 5];
 const DEFAULT_PAIRS_PATHS = ["./my_pairs.json"];
-const ICON_BASE = "./";
+const ICON_BASE = "https://pomasters.github.io/SyncPairsTracker/";
 const MANUAL_MATCHES_KEY = "gauntletPlannerManualMatches";
 const USED_PAIRS_KEY = "gauntletPlannerUsedPairs";
 const DIFFICULTY_LEGEND = {
